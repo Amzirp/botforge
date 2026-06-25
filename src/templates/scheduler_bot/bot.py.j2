@@ -1,0 +1,59 @@
+import asyncio
+import logging
+from aiogram import Bot, Dispatcher, types
+from aiogram.filters import Command
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+TOKEN = "{{ token }}"
+CHAT_IDS = [{% for cid in chat_ids %}{{ cid }}, {% endfor %}]
+
+bot = Bot(token=TOKEN)
+dp = Dispatcher()
+
+
+async def broadcast(text: str):
+    for cid in CHAT_IDS:
+        try:
+            await bot.send_message(cid, text)
+        except Exception as e:
+            logger.error("broadcast to %s failed: %s", cid, e)
+
+
+{% for job in jobs %}
+async def job_{{ loop.index }}():
+    while True:
+        await asyncio.sleep({{ job.interval_seconds }})
+        await broadcast({{ job.message | tojson }})
+
+{% endfor %}
+
+@dp.message(Command("start"))
+async def cmd_start(message: types.Message):
+    await message.answer("{{ start_text }}")
+
+
+@dp.message(Command("status"))
+async def cmd_status(message: types.Message):
+    jobs = [
+        {% for job in jobs %}
+        "• every {{ job.interval_seconds }}s: {{ job.message[:50] }}",
+        {% endfor %}
+    ]
+    await message.answer("Active jobs:\n" + "\n".join(jobs))
+
+
+async def main():
+    logger.info("Starting {{ bot_name }}")
+    tasks = [
+        asyncio.create_task(dp.start_polling(bot)),
+        {% for job in jobs %}
+        asyncio.create_task(job_{{ loop.index }}()),
+        {% endfor %}
+    ]
+    await asyncio.gather(*tasks)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
